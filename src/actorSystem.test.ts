@@ -1,6 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  createActor,
+  createMachine,
+  initialTransition,
+  transition,
   initialSystemTransition,
   machineFromJSON,
   machineToJSON,
@@ -143,4 +147,126 @@ test('expression-free imports need no evaluator, while expressions still require
     }),
     false,
   );
+});
+
+test('only the receiving actor can send its internal events', () => {
+  const worker = createMachine({
+    entry: ({ parent }, enq) => enq.sendTo(parent, { type: 'complete' }),
+  });
+  const machine = convertSpecToMachine(
+    {
+      key: 'parent',
+      internalEvents: ['complete'],
+      initial: 'waiting',
+      states: {
+        waiting: {
+          invoke: [{ src: 'worker' }],
+          on: {
+            complete: { target: 'done' },
+            finish: {
+              actions: [{ type: '@xstate.raise', event: { type: 'complete' } }],
+            },
+          },
+        },
+        done: {},
+      },
+    },
+    { sources: { actors: { worker } } },
+  );
+  const rejected: string[] = [];
+  const actor = createActor(machine, {
+    onRejectedEvent: ({ reason }) => rejected.push(reason),
+  }).start();
+  try {
+    assert.deepEqual(rejected, ['internalEvent']);
+    actor.send({ type: 'complete' });
+    assert.deepEqual(rejected, ['internalEvent', 'internalEvent']);
+    assert.equal(actor.getSnapshot().value, 'waiting');
+    actor.send({ type: 'finish' });
+    assert.equal(actor.getSnapshot().value, 'done');
+  } finally {
+    actor.stop();
+  }
+});
+
+test('each invocation has its own rejection edge even for a shared source', () => {
+  const graph = machineToGraph({
+    key: 'checkout',
+    states: {
+      waiting: {
+        invoke: ['editorA', 'editorB'].map((id) => ({
+          id,
+          src: 'form',
+          onRejection: { target: 'invalid' },
+        })),
+      },
+      invalid: {},
+    },
+  });
+  assert.equal(new Set(graph.edges.map((edge) => edge.id)).size, 2);
+  assert.deepEqual(
+    graph.edges.map((edge) => edge.label),
+    ['form.onRejection', 'form.onRejection'],
+  );
+});
+
+test('trigger payloads preserve literal expression and code keys', () => {
+  const triggers = [
+    {
+      type: 'webhook',
+      payload: { '@expr': 'template', format: 'json' },
+      template: { '@code': 'opaque' },
+    },
+  ];
+  const config = convertSpecToConfig({
+    key: 'form',
+    triggers,
+    meta: { label: 'Form' },
+  });
+  const restored = fromXStateConfig(config);
+  assert.deepEqual(restored.triggers, triggers);
+  assert.deepEqual(restored.meta, { label: 'Form' });
+  assert.deepEqual(config.meta['@statelyai.triggers'], triggers);
+});
+
+test('equivalent targets enter the same state once', () => {
+  for (const target of [
+    ['done', 'done'],
+    ['done', '#flow.done'],
+    ['#complete', 'done', '#flow.done'],
+  ]) {
+    const machine = convertSpecToMachine({
+      key: 'flow',
+      initial: 'idle',
+      states: {
+        idle: { on: { GO: { target } } },
+        done: { id: 'complete' },
+      },
+    });
+    const [start] = initialTransition(machine);
+    assert.equal(transition(machine, start, { type: 'GO' })[0].value, 'done');
+  }
+});
+
+test('support checks distinguish metadata from expressions and reserved keys', () => {
+  const spec = {
+    key: 'form',
+    meta: { example: '{{ example }}' },
+    triggers: [{ type: 'webhook', body: '{{ body }}' }],
+    states: { idle: { meta: { example: '{{ example }}' } } },
+    initial: 'idle',
+  };
+  assert.equal(canConvertToXState(spec), true);
+  assert.doesNotThrow(() => convertSpecToMachine(spec));
+  assert.equal(
+    canConvertToXState({ ...spec, context: { meta: '{{ context.value }}' } }),
+    false,
+  );
+  const conflict = {
+    ...spec,
+    queryLanguage: 'jmespath',
+    meta: { '@statelyai.triggers': [] },
+  };
+  assert.equal(canConvertToXState(conflict), false);
+  assert.throws(() => convertSpecToConfig(conflict), /reserved for triggers/);
 });

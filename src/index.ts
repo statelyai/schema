@@ -107,7 +107,8 @@ import type { StateMachine } from './machineSchema';
 import {
   toXStateConfig,
   toXStateMachine,
-  isExpression,
+  buildXStateConfig,
+  getTriggerMetadataConflict,
   type ExpressionEvaluator,
   type XStateV6Sources,
 } from './toXState';
@@ -133,15 +134,6 @@ function getUnsupportedProfileReason(spec: StateMachine): string | undefined {
   return `XState conversion only supports machines with no profile or the xstate profile. Received "${spec.profile}".`;
 }
 
-function containsExpression(value: unknown): boolean {
-  if (isExpression(value)) return true;
-  return (
-    value !== null &&
-    typeof value === 'object' &&
-    Object.values(value).some(containsExpression)
-  );
-}
-
 function getQueryLanguageSupportReason(
   spec: StateMachine,
   options?: ConvertOptions,
@@ -150,9 +142,14 @@ function getQueryLanguageSupportReason(
   const lang = options?.queryLanguage ?? spec.queryLanguage;
   switch (lang) {
     case undefined:
-      return !options?.sources?.evaluators?.stately && containsExpression(spec)
-        ? 'Expressions require a queryLanguage or a synchronous evaluator.'
-        : undefined;
+      if (options?.sources?.evaluators?.stately) return undefined;
+      try {
+        buildXStateConfig(spec, undefined);
+        return undefined;
+      } catch (error) {
+        if (error instanceof Error) return error.message;
+        throw error;
+      }
     case 'jmespath':
       return undefined;
     case 'jsonpath':
@@ -327,6 +324,9 @@ function getXStateConfigConversionSupport(
   if (profileReason) {
     return { supported: false, reason: profileReason };
   }
+
+  const conflict = getTriggerMetadataConflict(spec);
+  if (conflict) return { supported: false, reason: conflict };
 
   const actionReason = findUnsupportedActionReason(spec, spec.key);
   if (actionReason) {

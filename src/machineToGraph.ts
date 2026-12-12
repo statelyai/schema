@@ -264,7 +264,7 @@ export function machineToGraph(machine: StateMachine): Graph {
       }
 
       if (state.invoke) {
-        for (const inv of state.invoke) {
+        for (const [invokeIndex, inv] of state.invoke.entries()) {
           for (const invKey of [
             'onDone',
             'onError',
@@ -290,12 +290,13 @@ export function machineToGraph(machine: StateMachine): Graph {
                   );
                   const label = `${inv.src}.${invKey}`;
                   pendingEdges.push({
-                    id: `${nodeId}|${label}|${targetId}|${i}|${targetIndex}`,
+                    id: `${nodeId}|invoke:${invokeIndex}|${label}|${targetId}|${i}|${targetIndex}`,
                     sourceId: nodeId,
                     targetId,
                     label,
                     data: {
                       invoke: inv.src,
+                      invokeId: inv.id,
                       invokeEvent: invKey,
                       guard: t.guard,
                       description: t.description,

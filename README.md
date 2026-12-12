@@ -275,7 +275,7 @@ Extends State with:
 | `context` | `Record<string, JSON value>` | Initial context values |
 | `triggers` | `Trigger[]` | Optional machine-level trigger metadata |
 | `schemas` | `{ input?, context?, events?, emitted?, rejections?, output? }` | JSON Schema definitions for data and event payloads |
-| `internalEvents` | `string[]` | Events restricted to the machine and its children |
+| `internalEvents` | `string[]` | Events only the receiving actor can send to itself |
 | `actions` | `Record<string, Action \| Action[]>` | Declarative named action definitions |
 | `guards` | `Record<string, { when: Guard }>` | Declarative named guard definitions |
 | `actors` | `Record<string, JSON value>` | Serializable actor definitions |

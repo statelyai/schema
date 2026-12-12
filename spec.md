@@ -73,7 +73,7 @@ A machine is a state node with additional machine-level fields.
 | `context` | `Record<string, JSON value>` | No | Initial context. |
 | `triggers` | `Trigger[]` | No | Optional machine-level trigger metadata. The core spec preserves this field but does not interpret trigger semantics. |
 | `schemas` | `Schemas` | No | JSON Schema declarations for input, context, events, emissions, rejections, and output. |
-| `internalEvents` | `EventDescriptor[]` | No | Events that only the machine and its children may send. |
+| `internalEvents` | `EventDescriptor[]` | No | Events that only the receiving actor may send to itself. |
 | `actions` | `Record<string, Action \| Action[]>` | No | Declarative named action definitions. Semantics are profile-defined. |
 | `guards` | `Record<string, { when: Guard }>` | No | Declarative named guard definitions. |
 | `actors` | `Record<string, JSON value>` | No | Serializable actor definitions. Semantics are profile-defined. |

@@ -59,6 +59,10 @@ function evaluateSync(
 }
 
 function expressionJSON(expression: string, language?: string) {
+  if (language === undefined)
+    throw new Error(
+      'Expressions require a queryLanguage or a synchronous evaluator.',
+    );
   return {
     '@expr': stripDelimiters(expression),
     ...(language ? { '@lang': language } : {}),
@@ -155,9 +159,29 @@ function convertAction(action: any, language?: string): any {
   }
 }
 
-function convertTransition(transition: any, language?: string): any {
+type NormalizeTarget = (target: string | string[]) => string | string[];
+
+function indexStateIds(
+  state: Pick<StateMachine, 'id' | 'states'>,
+  path: string,
+  ids = new Map<string, string>(),
+) {
+  ids.set(path, state.id ?? path);
+  for (const [key, child] of Object.entries(state.states ?? {})) {
+    indexStateIds(child, `${path}.${key}`, ids);
+  }
+  return ids;
+}
+
+function convertTransition(
+  transition: any,
+  language: string | undefined,
+  normalize: NormalizeTarget,
+): any {
   const result: Record<string, unknown> = {};
-  for (const key of ['target', 'matches', 'description', 'reenter', 'meta']) {
+  if (transition.target !== undefined)
+    result.target = normalize(transition.target);
+  for (const key of ['matches', 'description', 'reenter', 'meta']) {
     if (transition[key] !== undefined) result[key] = transition[key];
   }
   if (transition.guard !== undefined) {
@@ -204,21 +228,29 @@ function convertTransition(transition: any, language?: string): any {
   return result;
 }
 
-function convertTransitions(transitions: any, language?: string): any {
+function convertTransitions(
+  transitions: any,
+  language: string | undefined,
+  normalize: NormalizeTarget,
+): any {
   if (transitions == null) return undefined;
   return Array.isArray(transitions)
     ? sortTransitions(transitions).map((transition) =>
-        convertTransition(transition, language),
+        convertTransition(transition, language, normalize),
       )
-    : convertTransition(transitions, language);
+    : convertTransition(transitions, language, normalize);
 }
 
-function convertChoice(branches: any[], language?: string) {
+function convertChoice(
+  branches: any[],
+  language: string | undefined,
+  normalize: NormalizeTarget,
+) {
   return branches.map((branch) => ({
     ...(branch.when !== undefined
       ? { when: convertGuard(branch.when, language) }
       : {}),
-    target: branch.target,
+    target: normalize(branch.target),
     ...(branch.context !== undefined
       ? { context: convertValue(branch.context, language) }
       : {}),
@@ -235,8 +267,9 @@ function convertChoice(branches: any[], language?: string) {
 
 function convertState(
   state: any,
-  language?: string,
-  canonicalId?: string,
+  language: string | undefined,
+  canonicalId: string,
+  ids: ReadonlyMap<string, string>,
 ): any {
   if (
     (state.type === 'history' || state.history !== undefined) &&
@@ -250,14 +283,34 @@ function convertState(
     'description',
     'type',
     'history',
-    'target',
     'initial',
     'tags',
     'meta',
   ]) {
     if (state[key] !== undefined) result[key] = state[key];
   }
-  if (canonicalId !== undefined) result.id = state.id ?? canonicalId;
+  result.id = state.id ?? canonicalId;
+  const parent = canonicalId.includes('.')
+    ? canonicalId.slice(0, canonicalId.lastIndexOf('.'))
+    : canonicalId;
+  const normalize: NormalizeTarget = (target) => {
+    const seen = new Set<string>();
+    const unique: string[] = [];
+    for (const ref of Array.isArray(target) ? target : [target]) {
+      const global = ref.startsWith('#');
+      const path = global
+        ? ref.slice(1)
+        : ref.startsWith('.')
+          ? canonicalId + ref
+          : `${parent}.${ref}`;
+      const id = ids.get(path) ?? path;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      unique.push(global ? '#' + id : ref);
+    }
+    return Array.isArray(target) ? unique : unique[0];
+  };
+  if (state.target !== undefined) result.target = normalize(state.target);
   for (const key of ['context', 'input', 'output', 'timeout']) {
     if (state[key] !== undefined) {
       result[key] = convertValue(state[key], language);
@@ -274,7 +327,7 @@ function convertState(
     result.on = Object.fromEntries(
       Object.entries(state.on).map(([event, transitions]) => [
         event,
-        convertTransitions(transitions, language),
+        convertTransitions(transitions, language, normalize),
       ]),
     );
   }
@@ -282,17 +335,21 @@ function convertState(
     result.after = Object.fromEntries(
       Object.entries(state.after).map(([delay, transitions]) => [
         String(parseISO8601Duration(delay)),
-        convertTransitions(transitions, language),
+        convertTransitions(transitions, language, normalize),
       ]),
     );
   }
   for (const key of ['always', 'onError', 'onTimeout']) {
     if (state[key] !== undefined) {
-      result[key] = convertTransitions(state[key], language);
+      result[key] = convertTransitions(state[key], language, normalize);
     }
   }
   if (state.onDone !== undefined) {
-    const doneTransitions = convertTransitions(state.onDone, language);
+    const doneTransitions = convertTransitions(
+      state.onDone,
+      language,
+      normalize,
+    );
     const values = Array.isArray(doneTransitions)
       ? doneTransitions
       : [doneTransitions];
@@ -307,7 +364,8 @@ function convertState(
     result.on ??= {};
     result.on['xstate.done.state'] = converted;
   }
-  if (state.choice) result.choice = convertChoice(state.choice, language);
+  if (state.choice)
+    result.choice = convertChoice(state.choice, language, normalize);
   if (state.route !== undefined) {
     result.route = convertValue(state.route, language);
   }
@@ -338,7 +396,7 @@ function convertState(
         'onTimeout',
       ]) {
         if (invoke[key] !== undefined) {
-          converted[key] = convertTransitions(invoke[key], language);
+          converted[key] = convertTransitions(invoke[key], language, normalize);
         }
       }
       return converted;
@@ -348,11 +406,17 @@ function convertState(
     result.states = Object.fromEntries(
       Object.entries(state.states).map(([key, child]) => [
         key,
-        convertState(child, language, result.id ? `${result.id}.${key}` : key),
+        convertState(child, language, `${canonicalId}.${key}`, ids),
       ]),
     );
   }
   return result;
+}
+
+export function getTriggerMetadataConflict(spec: StateMachine) {
+  if (spec.meta && Object.hasOwn(spec.meta, '@statelyai.triggers')) {
+    return 'The metadata key @statelyai.triggers is reserved for triggers';
+  }
 }
 
 /** Converts the runtime-neutral specification into XState v6 MachineJSON. */
@@ -360,17 +424,25 @@ export function toXStateConfig(
   spec: StateMachine,
   _evaluate?: ExpressionEvaluator,
 ): any {
-  const language = spec.queryLanguage ?? 'stately';
-  const config = convertState(spec, language, spec.key) as XStateV6Config;
+  return buildXStateConfig(spec, spec.queryLanguage ?? 'stately');
+}
+
+export function buildXStateConfig(
+  spec: StateMachine,
+  language: string | undefined,
+): XStateV6Config {
+  const config = convertState(
+    spec,
+    language,
+    spec.key,
+    indexStateIds(spec, spec.key),
+  ) as XStateV6Config;
   config.key = spec.key;
   if (spec.queryLanguage !== undefined) config['@exprLang'] = language;
   if (spec.internalEvents) config.internalEvents = spec.internalEvents;
   if (spec.version !== undefined) config.version = spec.version;
-  if (config.meta && Object.hasOwn(config.meta, '@statelyai.triggers')) {
-    throw new Error(
-      'The metadata key @statelyai.triggers is reserved for triggers',
-    );
-  }
+  const conflict = getTriggerMetadataConflict(spec);
+  if (conflict) throw new Error(conflict);
   if (spec.triggers !== undefined) {
     config.meta = { ...config.meta, '@statelyai.triggers': spec.triggers };
   }
@@ -492,7 +564,9 @@ export function fromXStateConfig(
   config: XStateV6Config,
   options: FromXStateV6Options = {},
 ): StateMachine {
-  const restored = restoreValue(config) as Record<string, any>;
+  const { meta, ...definition } = config;
+  const restored = restoreValue(definition) as Record<string, any>;
+  if (meta) restored.meta = { ...meta };
   const language = config['@exprLang'] ?? restored.queryLanguage;
   delete restored['@exprLang'];
   delete restored.queryLanguage;

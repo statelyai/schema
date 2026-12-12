@@ -102,7 +102,8 @@ A `reject` branch consumes the event and reports one or more reasons. It can
 use a guard or a payload match. It cannot change context, run actions, enter
 a target, supply input, or request reentry. Declare payload contracts in
 `schemas.rejections` and `schemas.emitted`. XState serializes the names from
-authoring-time `schemas.internalEvents` as root `internalEvents`. JSON schemas
+authoring-time `schemas.internalEvents` as root `internalEvents`. The actor can raise these events or send them to
+itself. XState rejects sends from children and external callers. JSON schemas
 describe payloads. Supply `sources.schemas` and `sources.validator` for runtime
 validation.
 
