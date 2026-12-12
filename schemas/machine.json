@@ -24,8 +24,21 @@
       ]
     },
     "target": {
-      "description": "The target state for history states",
-      "type": "string"
+      "description": "Default history targets",
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          }
+        }
+      ]
     },
     "history": {
       "description": "The history type for history states",
@@ -406,7 +419,35 @@
           }
         },
         "events": {
-          "description": "JSON Schema definitions for each event payload by event type",
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^(?:\\*|[^*]+|[^.*]+(?:\\.[^.*]+)*\\.\\*)$"
+          },
+          "additionalProperties": {
+            "description": "A JSON Schema property definition",
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          }
+        },
+        "emitted": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "description": "A JSON Schema property definition",
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          }
+        },
+        "rejections": {
           "type": "object",
           "propertyNames": {
             "type": "string"
@@ -430,6 +471,13 @@
         }
       },
       "additionalProperties": false
+    },
+    "internalEvents": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^(?:\\*|[^*]+|[^.*]+(?:\\.[^.*]+)*\\.\\*)$"
+      }
     },
     "actions": {
       "description": "Declarative named action definitions",
@@ -760,88 +808,178 @@
       ]
     },
     "Transition": {
-      "type": "object",
-      "properties": {
-        "target": {
-          "anyOf": [
-            {
-              "type": "string"
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "reject": {
+              "not": {}
             },
-            {
-              "type": "array",
-              "items": {
+            "target": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              ]
+            },
+            "matches": {
+              "description": "Shallow event payload pattern matched before guards",
+              "type": "object",
+              "propertyNames": {
                 "type": "string"
-              }
-            }
-          ]
-        },
-        "matches": {
-          "description": "Shallow event payload pattern matched before guards",
-          "type": "object",
-          "propertyNames": {
-            "type": "string"
-          },
-          "additionalProperties": {
-            "$ref": "#/$defs/__schema0"
-          }
-        },
-        "context": {
-          "description": "Context assignments applied when this transition is taken. Appended as a core.assign action.",
-          "type": "object",
-          "propertyNames": {
-            "type": "string"
-          },
-          "additionalProperties": {
-            "anyOf": [
-              {
-                "description": "An expression string delimited by {{ }}",
-                "type": "string",
-                "pattern": "^\\{\\{[\\s\\S]*\\}\\}$"
               },
-              {
+              "additionalProperties": {
                 "$ref": "#/$defs/__schema0"
               }
-            ]
-          }
-        },
-        "actions": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Action"
-          }
-        },
-        "description": {
-          "type": "string"
-        },
-        "guard": {
-          "$ref": "#/$defs/Guard"
-        },
-        "meta": {
-          "$ref": "#/$defs/Meta"
-        },
-        "input": {
-          "description": "Input supplied to target states",
-          "anyOf": [
-            {
-              "description": "An expression string delimited by {{ }}",
-              "type": "string",
-              "pattern": "^\\{\\{[\\s\\S]*\\}\\}$"
             },
-            {
-              "$ref": "#/$defs/__schema0"
+            "context": {
+              "description": "Context assignments applied when this transition is taken. Appended as a core.assign action.",
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "description": "An expression string delimited by {{ }}",
+                    "type": "string",
+                    "pattern": "^\\{\\{[\\s\\S]*\\}\\}$"
+                  },
+                  {
+                    "$ref": "#/$defs/__schema0"
+                  }
+                ]
+              }
+            },
+            "actions": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Action"
+              }
+            },
+            "description": {
+              "type": "string"
+            },
+            "guard": {
+              "$ref": "#/$defs/Guard"
+            },
+            "meta": {
+              "$ref": "#/$defs/Meta"
+            },
+            "input": {
+              "description": "Input supplied to target states",
+              "anyOf": [
+                {
+                  "description": "An expression string delimited by {{ }}",
+                  "type": "string",
+                  "pattern": "^\\{\\{[\\s\\S]*\\}\\}$"
+                },
+                {
+                  "$ref": "#/$defs/__schema0"
+                }
+              ]
+            },
+            "order": {
+              "description": "Explicit transition priority",
+              "type": "number"
+            },
+            "reenter": {
+              "description": "Whether this transition re-enters target states",
+              "type": "boolean"
             }
-          ]
+          },
+          "additionalProperties": false
         },
-        "order": {
-          "description": "Explicit transition priority",
-          "type": "number"
-        },
-        "reenter": {
-          "description": "Whether this transition re-enters target states",
-          "type": "boolean"
+        {
+          "type": "object",
+          "properties": {
+            "matches": {
+              "description": "Shallow event payload pattern matched before guards",
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "$ref": "#/$defs/__schema0"
+              }
+            },
+            "guard": {
+              "$ref": "#/$defs/Guard"
+            },
+            "description": {
+              "type": "string"
+            },
+            "meta": {
+              "$ref": "#/$defs/Meta"
+            },
+            "order": {
+              "description": "Explicit transition priority",
+              "type": "number"
+            },
+            "reject": {
+              "minItems": 1,
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "type"
+                  ],
+                  "additionalProperties": {
+                    "$ref": "#/$defs/__schema0"
+                  }
+                }
+              ],
+              "items": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "additionalProperties": {
+                  "$ref": "#/$defs/__schema0"
+                }
+              }
+            },
+            "target": {
+              "not": {}
+            },
+            "actions": {
+              "not": {}
+            },
+            "context": {
+              "not": {}
+            },
+            "input": {
+              "not": {}
+            },
+            "reenter": {
+              "not": {}
+            }
+          },
+          "required": [
+            "reject"
+          ],
+          "additionalProperties": false
         }
-      },
-      "additionalProperties": false,
+      ],
       "id": "Transition"
     },
     "Guard": {
@@ -929,6 +1067,19 @@
           ]
         },
         "onError": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Transition"
+              }
+            },
+            {
+              "$ref": "#/$defs/Transition"
+            }
+          ]
+        },
+        "onRejection": {
           "anyOf": [
             {
               "type": "array",
@@ -1049,8 +1200,21 @@
           ]
         },
         "target": {
-          "description": "The target state for history states",
-          "type": "string"
+          "description": "Default history targets",
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "\\S"
+              }
+            }
+          ]
         },
         "history": {
           "description": "The history type for history states",

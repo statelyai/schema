@@ -1,4 +1,4 @@
-import { createMachineFromConfig, type MachineJSON } from 'xstate';
+import { machineFromJSON, type MachineJSON } from 'xstate';
 import { machineSchema, type StateMachine } from './machineSchema';
 
 /** Evaluates an expression against the active XState evaluation scope. */
@@ -8,15 +8,10 @@ export type ExpressionEvaluator = (
 ) => any;
 
 export type XStateV6Sources = NonNullable<
-  Parameters<typeof createMachineFromConfig>[1]
+  Parameters<typeof machineFromJSON>[1]
 >;
 
-export interface XStateV6Config extends MachineJSON {
-  key?: string;
-  profile?: string;
-  queryLanguage?: string;
-  triggers?: StateMachine['triggers'];
-}
+export type XStateV6Config = MachineJSON;
 
 const EXPR_RE = /^\{\{[\s\S]*\}\}$/;
 
@@ -168,6 +163,19 @@ function convertTransition(transition: any, language?: string): any {
   if (transition.guard !== undefined) {
     result.guard = convertGuard(transition.guard, language);
   }
+  if (transition.reject !== undefined) {
+    if (
+      ['target', 'context', 'actions', 'input', 'reenter'].some(
+        (key) => transition[key] !== undefined,
+      )
+    ) {
+      throw new Error(
+        'A rejecting transition cannot have target, context, actions, input, or reenter',
+      );
+    }
+    result.reject = convertValue(transition.reject, language);
+    return result;
+  }
   if (transition.input !== undefined) {
     result.input = convertValue(transition.input, language);
   }
@@ -230,6 +238,12 @@ function convertState(
   language?: string,
   canonicalId?: string,
 ): any {
+  if (
+    (state.type === 'history' || state.history !== undefined) &&
+    !state.target?.length
+  ) {
+    throw new Error('XState history states require a default target');
+  }
   const result: Record<string, any> = {};
   for (const key of [
     'id',
@@ -316,7 +330,13 @@ function convertState(
           converted[key] = convertValue(invoke[key], language);
         }
       }
-      for (const key of ['onDone', 'onError', 'onSnapshot', 'onTimeout']) {
+      for (const key of [
+        'onDone',
+        'onError',
+        'onSnapshot',
+        'onRejection',
+        'onTimeout',
+      ]) {
         if (invoke[key] !== undefined) {
           converted[key] = convertTransitions(invoke[key], language);
         }
@@ -343,13 +363,17 @@ export function toXStateConfig(
   const language = spec.queryLanguage ?? 'stately';
   const config = convertState(spec, language, spec.key) as XStateV6Config;
   config.key = spec.key;
-  config.profile = spec.profile ?? 'xstate';
-  if (spec.queryLanguage !== undefined) {
-    config.queryLanguage = spec.queryLanguage;
-  }
-  config['@exprLang'] = language;
+  if (spec.queryLanguage !== undefined) config['@exprLang'] = language;
+  if (spec.internalEvents) config.internalEvents = spec.internalEvents;
   if (spec.version !== undefined) config.version = spec.version;
-  if (spec.triggers !== undefined) config.triggers = spec.triggers;
+  if (config.meta && Object.hasOwn(config.meta, '@statelyai.triggers')) {
+    throw new Error(
+      'The metadata key @statelyai.triggers is reserved for triggers',
+    );
+  }
+  if (spec.triggers !== undefined) {
+    config.meta = { ...config.meta, '@statelyai.triggers': spec.triggers };
+  }
   if (spec.schemas !== undefined) config.schemas = spec.schemas;
   if (spec.actions !== undefined) {
     config.actions = Object.fromEntries(
@@ -392,12 +416,13 @@ function evaluatorSource(
 /** Creates an executable XState v6 machine from a Stately specification. */
 export function toXStateMachine(
   spec: StateMachine,
-  evaluate: ExpressionEvaluator,
+  evaluate?: ExpressionEvaluator,
   sources: XStateV6Sources = {},
 ) {
-  const language = spec.queryLanguage;
-  const evaluatorLanguage = language ?? 'stately';
-  return createMachineFromConfig(toXStateConfig(spec, evaluate), {
+  const config = toXStateConfig(spec);
+  if (!evaluate) return machineFromJSON(config, sources);
+  const evaluatorLanguage = spec.queryLanguage ?? 'stately';
+  return machineFromJSON(config, {
     ...sources,
     evaluators: {
       ...sources.evaluators,
@@ -426,6 +451,10 @@ function restoreStateNode(
   node: Record<string, any>,
   canonicalId: string,
 ): void {
+  for (const key of ['invoke', 'entry', 'exit']) {
+    if (node[key] !== undefined && !Array.isArray(node[key]))
+      node[key] = [node[key]];
+  }
   const stateId = node.id ?? canonicalId;
   const doneTransitions = node.on?.['xstate.done.state'];
   if (doneTransitions !== undefined) {
@@ -464,11 +493,15 @@ export function fromXStateConfig(
   options: FromXStateV6Options = {},
 ): StateMachine {
   const restored = restoreValue(config) as Record<string, any>;
-  const language = config['@exprLang'] ?? config.queryLanguage;
+  const language = config['@exprLang'] ?? restored.queryLanguage;
   delete restored['@exprLang'];
   delete restored.queryLanguage;
   delete restored.profile;
-  delete restored.triggers;
+  if (restored.meta && Object.hasOwn(restored.meta, '@statelyai.triggers')) {
+    restored.triggers = restored.meta['@statelyai.triggers'];
+    delete restored.meta['@statelyai.triggers'];
+    if (!Object.keys(restored.meta).length) delete restored.meta;
+  }
   const key = options.key ?? config.key ?? config.id ?? 'machine';
   restoreStateNode(restored, key);
 
@@ -477,6 +510,5 @@ export function fromXStateConfig(
     key,
     profile: 'xstate',
     ...(language ? { queryLanguage: language } : {}),
-    ...(config.triggers ? { triggers: config.triggers } : {}),
   });
 }

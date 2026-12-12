@@ -78,6 +78,11 @@ assert<State>({ type: 'history', history: 'deep' });
 // TransitionObject — well-typed
 // ============================================================
 
+assert<TransitionObject>({ reject: [{ type: 'locked' }] });
+// @ts-expect-error A rejection needs at least one reason.
+assert<TransitionObject>({ reject: [] });
+// @ts-expect-error A rejection cannot change state.
+assert<TransitionObject>({ reject: [{ type: 'locked' }], target: 'done' });
 assert<TransitionObject>({ target: 'foo' });
 assert<TransitionObject>({ target: ['foo', 'bar'], reenter: true });
 assert<TransitionObject>({ target: [] });

@@ -34,10 +34,6 @@ function registerSchemas(): void {
 function applyStateConstraints(schema: any): void {
   if (!schema?.properties) return;
   if (schema.properties.id) schema.properties.id.pattern = '^(?!#)';
-  if (schema.properties.on?.propertyNames) {
-    schema.properties.on.propertyNames.pattern =
-      '^(?:\\*|[^*]+|[^.*]+(?:\\.[^.*]+)*\\.\\*)$';
-  }
 }
 
 function createMachineJsonSchema(): unknown {

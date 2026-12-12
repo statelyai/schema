@@ -67,8 +67,8 @@ import { createJsonpathEvaluator } from '@statelyai/schema/jsonpath';
 `convertSpecToConfig()` produces serializable XState v6 `MachineJSON`; expressions
 become `@expr` values and remain unevaluated. `convertSpecToMachine()` requires a
 synchronous evaluator because XState guards and transitions are synchronous. The
-built-in async `jsonata` evaluator is therefore unavailable for machine creation;
-use `jmespath`, `jsonpath`, or provide a synchronous `evaluate` implementation.
+built-in async `jsonata` evaluator is therefore unavailable for machine creation.
+Use `jmespath`, `jsonpath`, or provide a synchronous `evaluate` implementation.
 
 State and invoke `timeout`/`onTimeout` are supported. Workflow-level `heartbeat`
 and declarative `retry` have no XState v6 equivalent and fail explicitly.
@@ -77,17 +77,19 @@ and declarative `retry` have no XState v6 equivalent and fail explicitly.
 
 <!-- XState v6 conversion exports from src/index.ts and src/toXState.ts -->
 
-The conversion surface targets the pinned XState `6.0.0-alpha.25` MachineJSON
-contract. Alpha upgrades are intentional compatibility changes and must pass the
-cross-runtime round-trip tests in this repository.
+The adapter targets XState `6.0.0-beta.12`. It reads and writes `MachineJSON`.
+See [Actor systems](./profiles/xstate.md#actor-systems) for a parent and child example.
 
-The `queryLanguage` in the spec is used to automatically resolve the expression evaluator:
+Set `queryLanguage` if the machine uses expressions. Supply implementations for
+each named actor source, including `processOrder` in the order example.
 
 ```ts
 import { convertSpecToMachine } from '@statelyai/schema';
-import { transition, initialTransition } from 'xstate';
+import { createAsyncLogic, transition, initialTransition } from 'xstate';
 
-const machine = convertSpecToMachine(spec);
+const machine = convertSpecToMachine(spec, {
+  sources: { actors: { processOrder: createAsyncLogic({ run: processOrder }) } },
+});
 const [state] = initialTransition(machine);
 const [next] = transition(machine, state, { type: 'SUBMIT' });
 ```
@@ -254,7 +256,7 @@ directly instead of lowering them into the core machine schema.
 | `input` | `expression \| JSON value` | Input supplied when entering the state |
 | `context` | `Record<string, expression \| JSON value>` | State context initialization |
 | `history` | `"shallow" \| "deep"` | History type (when `type: "history"`) |
-| `target` | `string` | Default target for history states |
+| `target` | `string \| string[]` | Default targets for history states |
 | `description` | `string` | Human-readable description |
 | `meta` | `Record<string, JSON value>` | Arbitrary metadata |
 
@@ -272,7 +274,8 @@ Extends State with:
 | `queryLanguage` | `string` | Expression language |
 | `context` | `Record<string, JSON value>` | Initial context values |
 | `triggers` | `Trigger[]` | Optional machine-level trigger metadata |
-| `schemas` | `{ input?, context?, events?, output? }` | JSON Schema definitions for input, context, event payloads, and output |
+| `schemas` | `{ input?, context?, events?, emitted?, rejections?, output? }` | JSON Schema definitions for data and event payloads |
+| `internalEvents` | `string[]` | Events restricted to the machine and its children |
 | `actions` | `Record<string, Action \| Action[]>` | Declarative named action definitions |
 | `guards` | `Record<string, { when: Guard }>` | Declarative named guard definitions |
 | `actors` | `Record<string, JSON value>` | Serializable actor definitions |
@@ -323,6 +326,7 @@ A transition is an object or an array of objects (for branching):
 |---|---|---|
 | `target` | `string \| string[]` | Target state reference(s) |
 | `guard` | `expression \| NamedGuard` | Condition for taking transition |
+| `reject` | `{ type: string, ... }[]` | Nonempty list of rejection reasons. Excludes `target`, `actions`, `input`, `context`, and `reenter`. |
 | `matches` | `Record<string, JSON value>` | Shallow event payload pattern |
 | `context` | `Record<string, expression \| JSON value>` | Context assignments (equivalent to `core.assign`) |
 | `actions` | `Action[]` | Actions to execute |
@@ -387,6 +391,7 @@ Profile-defined named guards may also include additional JSON-valued fields.
 | `input` | `expression \| JSON value` | Input passed to actor |
 | `onDone` | `Transition` | Transition when actor completes |
 | `onError` | `Transition` | Transition when actor fails |
+| `onRejection` | `Transition` | Transition when the child rejects an event |
 | `onSnapshot` | `Transition` | Transition on actor snapshot |
 | `timeout` | `number \| string` | Milliseconds, delay reference, or ISO 8601 duration |
 | `onTimeout` | `Transition` | Required transition when `timeout` is set |

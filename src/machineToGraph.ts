@@ -263,13 +263,13 @@ export function machineToGraph(machine: StateMachine): Graph {
         }
       }
 
-      // Invoke onDone/onError/onSnapshot
       if (state.invoke) {
         for (const inv of state.invoke) {
           for (const invKey of [
             'onDone',
             'onError',
             'onSnapshot',
+            'onRejection',
             'onTimeout',
           ] as const) {
             if (inv[invKey]) {
@@ -343,28 +343,37 @@ function normalizeTransitions(transitions: any): Array<{
   order?: number;
 }> {
   if (!transitions) return [];
-  if (Array.isArray(transitions)) {
-    return transitions
-      .map((transition, index) => ({ transition, index }))
-      .sort((a, b) => {
-        const orderA =
-          typeof a.transition.order === 'number'
-            ? a.transition.order
-            : Number.POSITIVE_INFINITY;
-        const orderB =
-          typeof b.transition.order === 'number'
-            ? b.transition.order
-            : Number.POSITIVE_INFINITY;
+  const values = Array.isArray(transitions) ? transitions : [transitions];
+  return values
+    .map((transition, index) => ({ transition, index }))
+    .sort((a, b) => {
+      const orderA =
+        typeof a.transition.order === 'number'
+          ? a.transition.order
+          : Number.POSITIVE_INFINITY;
+      const orderB =
+        typeof b.transition.order === 'number'
+          ? b.transition.order
+          : Number.POSITIVE_INFINITY;
 
-        if (orderA !== orderB) {
-          return orderA - orderB;
-        }
+      if (orderA !== orderB) {
+        return orderA - orderB;
+      }
 
-        return a.index - b.index;
-      })
-      .map(({ transition }) => transition);
-  }
-  return [transitions];
+      return a.index - b.index;
+    })
+    .map(({ transition }) =>
+      transition.reject
+        ? {
+            ...transition,
+            target: '.',
+            meta: {
+              ...transition.meta,
+              '@statelyai.xstate.v6.reject': transition.reject,
+            },
+          }
+        : transition,
+    );
 }
 
 function normalizeTargets(target: string | string[] | undefined): string[] {
@@ -378,6 +387,7 @@ function resolveTarget(
   sourceId: string,
   globalReferenceTargets: ReadonlyMap<string, string>,
 ): string {
+  if (target === '.') return sourceId;
   if (target.startsWith('#')) {
     const reference = target.slice(1);
     return globalReferenceTargets.get(reference) ?? reference;

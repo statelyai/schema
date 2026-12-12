@@ -107,6 +107,7 @@ import type { StateMachine } from './machineSchema';
 import {
   toXStateConfig,
   toXStateMachine,
+  isExpression,
   type ExpressionEvaluator,
   type XStateV6Sources,
 } from './toXState';
@@ -132,6 +133,15 @@ function getUnsupportedProfileReason(spec: StateMachine): string | undefined {
   return `XState conversion only supports machines with no profile or the xstate profile. Received "${spec.profile}".`;
 }
 
+function containsExpression(value: unknown): boolean {
+  if (isExpression(value)) return true;
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    Object.values(value).some(containsExpression)
+  );
+}
+
 function getQueryLanguageSupportReason(
   spec: StateMachine,
   options?: ConvertOptions,
@@ -139,6 +149,10 @@ function getQueryLanguageSupportReason(
   if (options?.evaluate) return undefined;
   const lang = options?.queryLanguage ?? spec.queryLanguage;
   switch (lang) {
+    case undefined:
+      return !options?.sources?.evaluators?.stately && containsExpression(spec)
+        ? 'Expressions require a queryLanguage or a synchronous evaluator.'
+        : undefined;
     case 'jmespath':
       return undefined;
     case 'jsonpath':
@@ -150,10 +164,16 @@ function getQueryLanguageSupportReason(
   }
 }
 
-function findUnsupportedInvokeReason(
+function findUnsupportedStateReason(
   state: any,
   path: string,
 ): string | undefined {
+  if (
+    (state.type === 'history' || state.history !== undefined) &&
+    !state.target?.length
+  ) {
+    return `XState history state at "${path}" requires a default target.`;
+  }
   if (state.invoke) {
     for (const [index, inv] of state.invoke.entries()) {
       const unsupportedKeys = ['heartbeat', 'retry'].filter(
@@ -171,7 +191,7 @@ function findUnsupportedInvokeReason(
   if (!state.states) return undefined;
 
   for (const [key, child] of Object.entries(state.states)) {
-    const reason = findUnsupportedInvokeReason(child, `${path}.${key}`);
+    const reason = findUnsupportedStateReason(child, `${path}.${key}`);
     if (reason) return reason;
   }
 
@@ -282,6 +302,7 @@ function findUnsupportedActionReason(
       'onDone',
       'onError',
       'onSnapshot',
+      'onRejection',
       'onTimeout',
     ] as const) {
       if (invoke[key] == null) continue;
@@ -323,9 +344,9 @@ function getXStateConfigConversionSupport(
     }
   }
 
-  const invokeReason = findUnsupportedInvokeReason(spec, spec.key);
-  if (invokeReason) {
-    return { supported: false, reason: invokeReason };
+  const stateReason = findUnsupportedStateReason(spec, spec.key);
+  if (stateReason) {
+    return { supported: false, reason: stateReason };
   }
 
   return { supported: true };
@@ -364,10 +385,12 @@ function assertXStateConversionSupported(
 function resolveEvaluator(
   spec: StateMachine,
   options?: ConvertOptions,
-): ExpressionEvaluator {
+): ExpressionEvaluator | undefined {
   if (options?.evaluate) return options.evaluate;
   const lang = options?.queryLanguage ?? spec.queryLanguage;
   switch (lang) {
+    case undefined:
+      return undefined;
     case 'jmespath':
       return createJmespathEvaluator();
     case 'jsonpath':

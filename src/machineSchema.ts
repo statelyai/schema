@@ -36,23 +36,12 @@ export const profileSchema = z
     message: 'Profile must be a registered profile name or URI',
   });
 
-function isValidEventDescriptor(value: string): boolean {
-  if (value === '') return false;
-  if (!value.includes('*')) return true;
-  if (value === '*') return true;
-  if (!value.endsWith('.*')) return false;
-  if (value.indexOf('*') !== value.length - 1) return false;
-
-  const prefix = value.slice(0, -2);
-  if (prefix === '') return false;
-
-  return prefix.split('.').every((segment) => segment !== '');
-}
-
-export const eventDescriptorSchema = z.string().refine(isValidEventDescriptor, {
-  message:
-    'Event descriptor must be exact, *, or a partial wildcard like foo.*',
-});
+export const eventDescriptorSchema = z
+  .string()
+  .regex(/^(?:\*|[^*]+|[^.*]+(?:\.[^.*]+)*\.\*)$/, {
+    message:
+      'Event descriptor must be exact, *, or a partial wildcard like foo.*',
+  });
 
 // --- Actions ---
 
@@ -182,8 +171,9 @@ export const triggersSchema = z.array(triggerSchema).optional();
 
 // --- Transitions ---
 
-export const transitionObjectSchema = z
+const acceptedTransitionSchema = z
   .object({
+    reject: z.never().optional(),
     target: z.union([z.string(), z.array(z.string())]).optional(),
     matches: z
       .record(z.string(), jsonValueSchema)
@@ -209,6 +199,35 @@ export const transitionObjectSchema = z
       .describe('Whether this transition re-enters target states'),
   })
   .strict();
+
+const rejectionReasonSchema = z
+  .object({ type: z.string().min(1) })
+  .catchall(jsonValueSchema);
+
+const rejectedTransitionSchema = acceptedTransitionSchema
+  .pick({
+    matches: true,
+    guard: true,
+    description: true,
+    meta: true,
+    order: true,
+  })
+  .extend({
+    reject: z
+      .tuple([rejectionReasonSchema])
+      .rest(rejectionReasonSchema)
+      .meta({ minItems: 1 }),
+    target: z.never().optional(),
+    actions: z.never().optional(),
+    context: z.never().optional(),
+    input: z.never().optional(),
+    reenter: z.never().optional(),
+  });
+
+export const transitionObjectSchema = z.union([
+  acceptedTransitionSchema,
+  rejectedTransitionSchema,
+]);
 
 /** A transition is an object or an array of objects (for branching) */
 export const transitionSchema = transitionObjectSchema;
@@ -253,6 +272,7 @@ export const invokeSchema = z
     meta: z.record(z.string(), jsonValueSchema).optional(),
     onDone: transitionsSchema.optional(),
     onError: transitionsSchema.optional(),
+    onRejection: transitionsSchema.optional(),
     onSnapshot: transitionsSchema
       .optional()
       .describe(
@@ -331,9 +351,9 @@ export const stateSchema = z
         'The state type, if not a normal (atomic or compound) state node',
       ),
     target: z
-      .string()
+      .union([z.string().regex(/\S/), z.array(z.string().regex(/\S/)).min(1)])
       .optional()
-      .describe('The target state for history states'),
+      .describe('Default history targets'),
     history: z
       .enum(['shallow', 'deep'])
       .optional()
@@ -458,28 +478,15 @@ export const schemasSchema = z
       .optional()
       .describe('JSON Schema definitions for each context property'),
     events: z
-      .record(z.string(), jsonSchemaPropertySchema)
-      .optional()
-      .describe('JSON Schema definitions for each event payload by event type'),
+      .record(eventDescriptorSchema, jsonSchemaPropertySchema)
+      .optional(),
+    emitted: z.record(z.string(), jsonSchemaPropertySchema).optional(),
+    rejections: z.record(z.string(), jsonSchemaPropertySchema).optional(),
     output: jsonSchemaPropertySchema
       .optional()
       .describe('JSON Schema for machine output'),
   })
   .strict()
-  .superRefine((schemas, ctx) => {
-    if (!schemas.events) return;
-
-    for (const key of Object.keys(schemas.events)) {
-      if (key === '*' || key.includes('*')) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['events', key],
-          message:
-            'Event schema keys must be exact event types, not event descriptors',
-        });
-      }
-    }
-  })
   .optional();
 
 const sourceActionSchema = z.union([actionSchema, z.array(actionSchema)]);
@@ -634,6 +641,7 @@ function collectWarnings(machine: any): MachineDiagnostic[] {
         'onDone',
         'onError',
         'onSnapshot',
+        'onRejection',
         'onTimeout',
       ] as const) {
         if (invoke[key] != null) {
@@ -673,6 +681,7 @@ export const machineSchema = stateSchema
       'Optional machine-level trigger metadata for runtimes and workflow hosts',
     ),
     schemas: schemasSchema,
+    internalEvents: z.array(eventDescriptorSchema).optional(),
     actions: z
       .record(z.string(), sourceActionSchema)
       .optional()

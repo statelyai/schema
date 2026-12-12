@@ -163,24 +163,10 @@ describe('machineSchema', () => {
     });
   });
 
-  test('event schemas are exact event types, not descriptors', () => {
+  test('event schemas use the same descriptors as handlers', () => {
+    parseMachine({ schemas: { events: { '*': {}, 'feedback.*': {} } } });
     assert.throws(() =>
-      parseMachine({
-        schemas: {
-          events: {
-            '*': {},
-          },
-        },
-      }),
-    );
-    assert.throws(() =>
-      parseMachine({
-        schemas: {
-          events: {
-            'feedback.*': {},
-          },
-        },
-      }),
+      parseMachine({ schemas: { events: { 'feedback.*.bad': {} } } }),
     );
   });
 
