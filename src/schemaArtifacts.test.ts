@@ -35,3 +35,10 @@ test('generated schema preserves state ID and event descriptor constraints', () 
   assert.strictEqual(descriptorPattern.test('mouse*'), false);
   assert.strictEqual(descriptorPattern.test('mouse.*.click'), false);
 });
+
+test('generated schema requires at least one rejection reason', () => {
+  const branch = machineSchema.$defs.Transition.anyOf.find(
+    (entry: { required?: string[] }) => entry.required?.includes('reject'),
+  );
+  assert.equal(branch.properties.reject.minItems, 1);
+});

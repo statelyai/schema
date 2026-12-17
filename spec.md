@@ -72,7 +72,8 @@ A machine is a state node with additional machine-level fields.
 | `queryLanguage` | `string` | No | Expression language. Standard values are `jsonata`, `jmespath`, and `jsonpath`; implementations MAY support additional values. |
 | `context` | `Record<string, JSON value>` | No | Initial context. |
 | `triggers` | `Trigger[]` | No | Optional machine-level trigger metadata. The core spec preserves this field but does not interpret trigger semantics. |
-| `schemas` | `Schemas` | No | JSON Schema declarations for input, context, events, and output. |
+| `schemas` | `Schemas` | No | JSON Schema declarations for input, context, events, emissions, rejections, and output. |
+| `internalEvents` | `EventDescriptor[]` | No | Events that only the receiving actor may send to itself. |
 | `actions` | `Record<string, Action \| Action[]>` | No | Declarative named action definitions. Semantics are profile-defined. |
 | `guards` | `Record<string, { when: Guard }>` | No | Declarative named guard definitions. |
 | `actors` | `Record<string, JSON value>` | No | Serializable actor definitions. Semantics are profile-defined. |
@@ -165,7 +166,7 @@ A state represents a distinct mode or situation of the machine.
 | `input` | `expression \| JSON value` | No | Input supplied when the state is entered. |
 | `context` | `Record<string, expression \| JSON value>` | No | Context initialized when the state is entered. |
 | `history` | `"shallow" \| "deep"` | No | History mode for history states. |
-| `target` | `StateReference` | No | Default target for history states. |
+| `target` | `StateReference \| StateReference[]` | No | Default history targets. Arrays MUST be nonempty. |
 | `meta` | `Record<string, JSON value>` | No | Semantically opaque metadata. |
 
 ### State Types
@@ -235,6 +236,7 @@ Transition arrays MAY be empty.
 | Property | Type | Required | Description |
 |---|---|---|---|
 | `target` | `StateReference \| StateReference[]` | No | Target state reference or references. `[]` is equivalent to no target. |
+| `reject` | `RejectionReason[]` | No | Nonempty list of reasons for refusing the event. |
 | `matches` | `Record<string, JSON value>` | No | Shallow event payload pattern tested before the guard. |
 | `guard` | `expression \| NamedGuard` | No | Condition for selecting the transition. |
 | `context` | `Record<string, expression \| JSON value>` | No | Context assignments applied when this transition is selected. |
@@ -244,6 +246,8 @@ Transition arrays MAY be empty.
 | `description` | `string` | No | Human-readable description. |
 | `meta` | `Record<string, JSON value>` | No | Semantically opaque metadata. |
 | `order` | `number` | No | Explicit priority among transition alternatives. Lower values are considered first. |
+
+Each rejection reason MUST be a JSON object with a nonempty string `type`. Other fields carry the reason payload. A rejecting branch MAY specify `matches`, `guard`, `order`, `description`, and `meta`. It MUST omit `target`, `context`, `actions`, `input`, and `reenter`. A selected rejection consumes the event along that ancestor path. Other parallel regions can still accept it.
 
 Target arrays are intended for transitions that enter multiple orthogonal regions. This draft does not require validators to prove full multi-target configuration validity.
 
@@ -365,7 +369,7 @@ The core spec defines no built-in named guard names. Profiles MAY define semanti
 
 ## Invoke
 
-An invoke configuration is a closed object that describes an actor spawned while the containing state is active.
+An invoke configuration is an object that describes an actor spawned while the containing state is active.
 
 | Property | Type | Required | Description |
 |---|---|---|---|
@@ -375,6 +379,7 @@ An invoke configuration is a closed object that describes an actor spawned while
 | `input` | `expression \| JSON value` | No | Input passed to the actor. |
 | `onDone` | `Transition` | No | Transition when the actor completes successfully. |
 | `onError` | `Transition` | No | Transition when the actor fails. |
+| `onRejection` | `Transition` | No | Transition when the child rejects an event. |
 | `onSnapshot` | `Transition` | No | Transition when the actor emits a snapshot. |
 | `timeout` | `number \| string` | No | Milliseconds, named delay, or ISO 8601 duration for invocation timeout. |
 | `onTimeout` | `Transition` | Cond. | Required when `timeout` is present. |
@@ -460,12 +465,12 @@ Transition `context` is a keyed assignment record. Each value MAY be static JSON
 |---|---|---|
 | `input` | `JSONSchema` | Schema for the machine input value. |
 | `context` | `Record<string, JSONSchema>` | Schemas for individual context property values. |
-| `events` | `Record<EventType, JSONSchema>` | Schemas for event payloads, excluding the required `type` field. Keys MUST be exact event types, not wildcard descriptors. |
+| `events` | `Record<EventDescriptor, JSONSchema>` | Event payload schemas. |
+| `emitted` | `Record<EventType, JSONSchema>` | Emitted event payload schemas. |
+| `rejections` | `Record<string, JSONSchema>` | Rejection payload schemas by reason type. |
 | `output` | `JSONSchema` | Schema for the machine output value. |
 
-`schemas.events` keys MUST NOT contain wildcard descriptors such as `*` or `feedback.*`.
-
-When `schemas.events[event.type]` exists, the event payload excluding `type` is validated against that schema. Additional payload fields are allowed or rejected according to the JSON Schema itself.
+Event schemas use the same descriptor syntax as `on`, including `*` and `feedback.*`. Payload schemas describe the fields other than `type`. The execution profile determines how the runtime validates payloads.
 
 This version defines `schemas.*` values as JSON Schema documents. Alternative schema languages are deferred.
 
@@ -510,7 +515,10 @@ EventDescriptor = string
 
 Transition = TransitionObject | TransitionObject[]
 
+RejectionReason = { type: string, [field: string]: JSONValue }
+
 TransitionObject = {
+  reject?: [RejectionReason, ...RejectionReason[]]
   target?: StateReference | StateReference[]
   matches?: Record<string, JSONValue>
   guard?: string | { type: string, params?: JSONValue, [profileField: string]: JSONValue }
@@ -569,6 +577,7 @@ Invoke = {
   onDone?: Transition
   onError?: Transition
   onSnapshot?: Transition
+  onRejection?: Transition
   timeout?: number | string
   onTimeout?: Transition
   heartbeat?: string
@@ -600,7 +609,7 @@ State = {
   input?: string | JSONValue
   context?: Record<string, string | JSONValue>
   history?: "shallow" | "deep"
-  target?: StateReference
+  target?: StateReference | [StateReference, ...StateReference[]]
   meta?: Record<string, JSONValue>
 }
 
@@ -616,10 +625,13 @@ Machine = State & {
   queryLanguage?: string
   context?: Record<string, JSONValue>
   triggers?: Trigger[]
+  internalEvents?: EventDescriptor[]
   schemas?: {
     input?: JSONSchema
     context?: Record<string, JSONSchema>
-    events?: Record<string, JSONSchema>
+    events?: Record<EventDescriptor, JSONSchema>
+    emitted?: Record<string, JSONSchema>
+    rejections?: Record<string, JSONSchema>
     output?: JSONSchema
   }
   actions?: Record<string, Action | Action[]>

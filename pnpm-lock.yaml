@@ -18,8 +18,8 @@ importers:
         specifier: ^10.4.0
         version: 10.4.0
       xstate:
-        specifier: 6.0.0-alpha.25
-        version: 6.0.0-alpha.25
+        specifier: 6.0.0-beta.12
+        version: 6.0.0-beta.12
       zod:
         specifier: '>=4.0.0'
         version: 4.1.12
@@ -973,8 +973,8 @@ packages:
     resolution: {integrity: sha512-BN22B5eaMMI9UMtjrGd5g5eCYPpCPDUy0FJXbYsaT5zYxjFOckS53SQDE3pWkVoWpHXVb3BrYcEN4Twa55B5cA==, tarball: https://registry.npmjs.org/word-wrap/-/word-wrap-1.2.5.tgz}
     engines: {node: '>=0.10.0'}
 
-  xstate@6.0.0-alpha.25:
-    resolution: {integrity: sha512-zk36UtcEZJDcU0GH1xE94me6H+qVZq71bInqeqHXxxyW+PUCFCFH1emyjqFToGFJIyN54u35c59bLyp91c24kA==, tarball: https://registry.npmjs.org/xstate/-/xstate-6.0.0-alpha.25.tgz}
+  xstate@6.0.0-beta.12:
+    resolution: {integrity: sha512-ivs4Ke/Fs5bGKrSumv1xkWj9RY83sMehvDYKl6DsperkGuT0o5mqiu9PK4vaKBYThdEeqLWQbTW1zWVJnCwxNg==, tarball: https://registry.npmjs.org/xstate/-/xstate-6.0.0-beta.12.tgz}
     hasBin: true
 
   yocto-queue@0.1.0:
@@ -1769,7 +1769,7 @@ snapshots:
 
   word-wrap@1.2.5: {}
 
-  xstate@6.0.0-alpha.25: {}
+  xstate@6.0.0-beta.12: {}
 
   yocto-queue@0.1.0: {}
 

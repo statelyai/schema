@@ -1,6 +1,6 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert';
-import { transition, initialTransition, serializeMachine } from 'xstate';
+import { transition, initialTransition, machineToJSON } from 'xstate';
 import {
   toXStateConfig,
   toXStateMachine,
@@ -130,7 +130,8 @@ describe('toXStateConfig', () => {
       states: {},
     };
     const config = toXStateConfig(spec, noop);
-    assert.deepStrictEqual(config.triggers, spec.triggers);
+    assert.deepStrictEqual(config.meta['@statelyai.triggers'], spec.triggers);
+    assert.deepStrictEqual(fromXStateConfig(config).triggers, spec.triggers);
   });
 
   test('preserves state metadata', () => {
@@ -700,7 +701,7 @@ describe('toXStateConfig', () => {
 
     assert.deepStrictEqual(toXStateConfig(restored), config);
     const machine = toXStateMachine(spec, createJmespathEvaluator());
-    assert.deepStrictEqual(serializeMachine(machine), config);
+    assert.deepStrictEqual(machineToJSON(machine), config);
   });
 });
 
