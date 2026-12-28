@@ -15,7 +15,8 @@ pnpm generate-schema  # rewrites schemas/ from src/
 ## Where things live
 
 - `spec.md`: the specification. `profiles/*.md` add semantics for XState, SCXML and Serverless Workflow.
-- `src/machineSchema.ts`: the Zod schemas, which are the source for the JSON Schemas.
+- `src/machineSchema.ts`: the Zod schemas for the machine format, which are the source for `schemas/machine.json`.
+- `src/scxmlSchema.ts`: the Zod schemas for SCXML documents, which are the source for `schemas/scxml.json`.
 - `src/toXState.ts`: conversion to XState machine JSON.
 - `examples/`: SCXML and Serverless Workflow machines. The tests read them.
 
